@@ -96,13 +96,28 @@
     .hbar .spur { grid-column: 1 / -1; order: 3; }
     h1 { font-size: 24px; }
   }
+
+  /* Bröselmodus */
+  .krume { all: unset; cursor: text; }
+  body.broesel { overflow: hidden; }
+  body.broesel main, body.broesel main * { color: transparent !important; -webkit-text-fill-color: transparent !important; }
+  body.broesel main svg text { fill: transparent !important; }
+  body.broesel .tip { display: none; }
+  #broesel-flaeche { position: fixed; inset: 0; z-index: 50; pointer-events: none; transition: opacity .6s; }
+  #broesel-zurueck {
+    position: fixed; z-index: 51; left: 50%; top: 24px; transform: translateX(-50%);
+    font: inherit; font-weight: 600; font-size: 14px;
+    background: var(--ink); color: var(--bg); border: 0; padding: 10px 18px; border-radius: 99px; cursor: pointer;
+    opacity: 0; transition: opacity .4s; pointer-events: none;
+  }
+  #broesel-zurueck.an { opacity: 1; pointer-events: auto; }
 </style>
 </head>
 <body>
 <main>
   <header>
     <div>
-      <h1>Swiss Crunch AG · Live-Dashboard</h1>
+      <h1>Swiss Crunch AG <button class="krume" id="krume" type="button" aria-label="Bröselmodus">·</button> Live-Dashboard</h1>
       <p class="sub">Bestellungen, Lieferverzug und die beiden Agenten, direkt aus Supabase</p>
     </div>
     <div class="live">
@@ -398,9 +413,9 @@
     ]);
   }
 
-  let laeuft = false;
+  let laeuft = false, broesel = false;
   async function laden() {
-    if (laeuft) return; laeuft = true;
+    if (laeuft || broesel) return; laeuft = true;
     $("neu").disabled = true;
     try {
       const res = await fetch(SUPABASE_URL + "/rest/v1/rpc/dashboard_daten", {
@@ -426,9 +441,155 @@
       laeuft = false; $("neu").disabled = false;
     }
   }
+
+  // ---------- Bröselmodus (versteckter Knopf: der Punkt im Titel) ----------
+  const KRUEMEL = ["#e9b949", "#d99a2b", "#f2d27a", "#c47f22", "#a8661c"];
+  const zufall = (a, b) => a + Math.random() * (b - a);
+
+  function buchstabenSammeln() {
+    const liste = [], vh = window.innerHeight, vw = window.innerWidth;
+    const walker = document.createTreeWalker(document.querySelector("main"), NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const eltern = n.parentElement;
+      if (!eltern || !n.data.trim() || eltern.closest("script, style, .tip")) continue;
+      const cs = getComputedStyle(eltern);
+      const istSvg = eltern instanceof SVGElement;
+      const farbe = istSvg ? cs.fill : cs.color;
+      const font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      const gross = cs.textTransform === "uppercase";
+      for (let i = 0; i < n.data.length; i++) {
+        let ch = n.data[i];
+        if (!ch.trim()) continue;
+        range.setStart(n, i); range.setEnd(n, i + 1);
+        const r = range.getBoundingClientRect();
+        if (!r.width || r.bottom < 0 || r.top > vh || r.right < 0 || r.left > vw) continue;
+        if (gross) ch = ch.toUpperCase();
+        liste.push({ ch, font, farbe, x: r.left + r.width / 2, y: r.top + r.height / 2, h: r.height,
+                     groesse: parseFloat(cs.fontSize) || 14 });
+      }
+    }
+    return liste;
+  }
+
+  function broeselStart() {
+    if (broesel) return;
+    broesel = true;
+    const buchstaben = buchstabenSammeln();
+    const dpr = window.devicePixelRatio || 1, W = window.innerWidth, H = window.innerHeight;
+    const flaeche = document.createElement("canvas");
+    flaeche.id = "broesel-flaeche";
+    flaeche.width = W * dpr; flaeche.height = H * dpr;
+    flaeche.style.width = W + "px"; flaeche.style.height = H + "px";
+    const ctx = flaeche.getContext("2d"); ctx.scale(dpr, dpr);
+    // Liegen gebliebene Krümel werden einmal in eine zweite Fläche gemalt
+    const haufenBild = document.createElement("canvas");
+    haufenBild.width = W * dpr; haufenBild.height = H * dpr;
+    const hctx = haufenBild.getContext("2d"); hctx.scale(dpr, dpr);
+    const SPALTE = 2, haufen = new Float32Array(Math.ceil(W / SPALTE) + 2);
+    const spalte = (x) => Math.max(0, Math.min(haufen.length - 1, Math.round(x / SPALTE)));
+    const boden = (x) => H - haufen[spalte(x)];
+
+    const zurueck = document.createElement("button");
+    zurueck.id = "broesel-zurueck"; zurueck.type = "button"; zurueck.textContent = "Zusammenfegen";
+    document.body.append(flaeche, zurueck);
+    document.body.classList.add("broesel");
+
+    const G = 2200;
+    for (const b of buchstaben) {
+      b.vx = zufall(-40, 40); b.vy = 0; b.rot = 0; b.vr = zufall(-4, 4);
+      b.start = zufall(0, 1.4) + (1 - b.y / H) * 0.6;   // unten fällt zuerst
+      b.weg = false;
+    }
+    let kruemel = [], t0 = performance.now(), zuletzt = t0, fertig = false;
+
+    function zerbroeseln(b, y) {
+      const n = Math.max(3, Math.min(8, Math.round(b.groesse / 4)));
+      const s = Math.max(0.7, Math.min(1.8, b.groesse / 15));
+      for (let i = 0; i < n; i++)
+        kruemel.push({ x: b.x + zufall(-b.groesse / 3, b.groesse / 3), y: y - 2,
+                       vx: zufall(-170, 170), vy: -zufall(60, 340), r: zufall(1.1, 2.6) * s,
+                       farbe: KRUEMEL[(Math.random() * KRUEMEL.length) | 0] });
+    }
+
+    function ablegen(k) {
+      let c = spalte(k.x);
+      const richtung = Math.random() < 0.5 ? -1 : 1;
+      for (let schritt = 0; schritt < 40; schritt++) {
+        if (haufen[c + richtung] !== undefined && haufen[c + richtung] < haufen[c] - 2.5) c += richtung;
+        else if (haufen[c - richtung] !== undefined && haufen[c - richtung] < haufen[c] - 2.5) c -= richtung;
+        else break;
+      }
+      const x = c * SPALTE + zufall(-0.8, 0.8), y = H - haufen[c] - k.r * 0.8;
+      hctx.fillStyle = k.farbe;
+      hctx.beginPath(); hctx.ellipse(x, y, k.r * 1.15, k.r * 0.85, zufall(0, 3.14), 0, Math.PI * 2); hctx.fill();
+      haufen[c] += k.r * 1.1;
+      if (c > 0) haufen[c - 1] += k.r * 0.55;
+      if (c < haufen.length - 1) haufen[c + 1] += k.r * 0.55;
+    }
+
+    function bild(jetzt) {
+      if (!broesel) return;
+      const dt = Math.min((jetzt - zuletzt) / 1000, 1 / 30), t = (jetzt - t0) / 1000;
+      zuletzt = jetzt;
+      ctx.clearRect(0, 0, W, H);
+      ctx.drawImage(haufenBild, 0, 0, W, H);
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      let aktiv = 0;
+      for (const b of buchstaben) {
+        if (b.weg) continue;
+        aktiv++;
+        let zittern = 0;
+        if (t > b.start) {
+          b.vy += G * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.rot += b.vr * dt;
+          if (b.y + b.h * 0.35 >= boden(b.x)) { b.weg = true; zerbroeseln(b, boden(b.x)); continue; }
+        } else if (t > b.start - 0.25) {
+          zittern = Math.sin(t * 60) * 1.2;                   // kurzes Zittern vor dem Fall
+        }
+        ctx.save();
+        ctx.translate(b.x + zittern, b.y); ctx.rotate(b.rot);
+        ctx.font = b.font; ctx.fillStyle = b.farbe; ctx.fillText(b.ch, 0, 0);
+        ctx.restore();
+      }
+      const naechste = [];
+      for (const k of kruemel) {
+        k.vy += G * dt; k.x += k.vx * dt; k.y += k.vy * dt;
+        if (k.x < 0) { k.x = 0; k.vx *= -0.5; } else if (k.x > W) { k.x = W; k.vx *= -0.5; }
+        const unten = boden(k.x) - k.r;
+        if (k.y >= unten) {
+          if (k.vy > 260) { k.y = unten; k.vy *= -0.28; k.vx *= 0.55; }
+          else { ablegen(k); continue; }
+        }
+        ctx.fillStyle = k.farbe;
+        ctx.beginPath(); ctx.arc(k.x, k.y, k.r, 0, Math.PI * 2); ctx.fill();
+        naechste.push(k);
+      }
+      kruemel = naechste;
+      if (!fertig && aktiv === 0 && kruemel.length === 0) { fertig = true; zurueck.classList.add("an"); }
+      if (!fertig) requestAnimationFrame(bild);
+    }
+    setTimeout(() => zurueck.classList.add("an"), 2500);
+    requestAnimationFrame(bild);
+
+    function aufraeumen() {
+      if (!broesel) return;
+      zurueck.remove();
+      flaeche.style.opacity = 0;
+      document.body.classList.remove("broesel");
+      broesel = false;
+      document.removeEventListener("keydown", taste);
+      setTimeout(() => flaeche.remove(), 650);
+      laden();
+    }
+    const taste = (e) => { if (e.key === "Escape") aufraeumen(); };
+    zurueck.addEventListener("click", aufraeumen);
+    document.addEventListener("keydown", taste);
+  }
+  $("krume").addEventListener("click", broeselStart);
+
   $("neu").addEventListener("click", laden);
   let rt;
-  window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { if (letzte) zeigen(letzte); }, 150); });
+  window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { if (letzte && !broesel) zeigen(letzte); }, 150); });
   laden();
   setInterval(() => { if (!document.hidden) laden(); }, INTERVALL_MS);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) laden(); });
