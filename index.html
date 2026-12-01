@@ -50,7 +50,7 @@
   .hero { display: grid; grid-template-columns: auto 1fr; gap: 28px; align-items: center; margin-top: 32px; }
   .hero .zahl { font-size: 64px; font-weight: 700; line-height: 1; padding: 6px 14px; background: var(--key); color: #101418; border-radius: 6px; }
   .hero p { margin: 0; max-width: 60ch; }
-  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-top: 24px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-top: 24px; }
   .kpi { background: var(--panel); border-radius: 10px; padding: 14px 16px; }
   .kpi .w { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
   .kpi .l { color: var(--muted); font-size: 13px; }
@@ -175,6 +175,11 @@
   <h2>Agent 2 · Order Desk</h2>
   <p class="sub">Eingehende Mails, die der Agent als Entwurf beantwortet. Gesendet wird erst nach Freigabe durch einen Menschen.</p>
   <div class="kpis" id="kpis-a2"></div>
+  <h3 style="margin-top:28px">Neue Bestellungen <span class="note" style="font-weight:500">· live, noch nicht in der Statistik oben</span></h3>
+  <div class="tabwrap"><table>
+    <thead><tr><th>Erfasst</th><th>Bestellung</th><th>Kunde</th><th class="n">Menge</th><th>Lieferart</th><th>Status</th></tr></thead>
+    <tbody id="neue"></tbody>
+  </table></div>
   <div class="grid2">
     <div>
       <h3>Antwortarten</h3>
@@ -328,9 +333,9 @@
     letzte = d;
     const k = d.kennzahlen || {};
     $("hero-zahl").textContent = zahl(k.anteil_verspaetet, 1) + " %";
-    $("hero-text").textContent = `der ${zahl(k.bestellungen)} Bestellungen zwischen ${datum(k.von)} und ${datum(k.bis)} kamen zu spät (${zahl(k.verspaetet)} Lieferungen). Betroffen ist ausschliesslich der Standardversand.`;
+    $("hero-text").textContent = `der ${zahl(k.bestellungen)} versandten Bestellungen zwischen ${datum(k.von)} und ${datum(k.bis)} kamen zu spät (${zahl(k.verspaetet)} Lieferungen). Betroffen ist ausschliesslich der Standardversand.`;
     kpis("kpis", [
-      [zahl(k.bestellungen), "Bestellungen"],
+      [zahl(k.bestellungen), "versandte Bestellungen"],
       [zahl((k.umsatz_chf || 0) / 1e6, 1) + " Mio.", "Umsatz in CHF"],
       [zahl(k.verspaetet), "verspätete Lieferungen"],
       [zahl(k.offene_rechnungen), "offene Rechnungen"],
@@ -399,7 +404,18 @@
       [zahl(k.agent2_mails), "beantwortete Mails"],
       [zahl(k.agent2_unklar), "davon unklar → Mensch"],
       [zahl(k.neue_bestellungen), "neue Bestellungen"],
+      [zahl((k.offen_erfasst || 0) + (k.offen_zu_pruefen || 0) + (k.offen_bestaetigt || 0)), "davon noch offen"],
+      [zahl(k.offen_zu_pruefen), "zu prüfen (Mensch)"],
       [zahl(k.kulanzfaelle), "Kulanzfälle"],
+    ]);
+    const STATUS = { erfasst: "erfasst", zu_pruefen: "zu prüfen", bestaetigt: "bestätigt", versandt: "versandt" };
+    zeilen("neue", d.neue_liste || [], [
+      { f: r => r.zeit },
+      { f: r => r.order_id },
+      { f: r => { const s = el("span"); s.append(el("strong", {}, r.name || r.cust_id), el("br"), el("span", { class: "note" }, r.cust_id)); return s; } },
+      { n: 1, f: r => zahl(r.menge) },
+      { f: r => r.express ? "Express" : "Standard" },
+      { f: r => el("span", { class: "pill" }, STATUS[r.status] || r.status) },
     ]);
     zeilen("arten", d.arten || [], [
       { f: r => r.antwortart.replaceAll("_", " ") },
