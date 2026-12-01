@@ -178,7 +178,8 @@
 
   <footer>
     Quelle: Supabase-Projekt «swisscrunch», Funktion <code>dashboard_daten()</code>. Die Seite zeigt nur Zusammenfassungen,
-    keine E-Mail-Adressen, Gutscheincodes oder Mail-Texte. Aktualisiert sich automatisch jede Minute.
+    keine E-Mail-Adressen, Gutscheincodes oder Mail-Texte. Die Seite lädt jede Minute neu; die Bestellstatistik
+    wird in der Datenbank alle 5 Minuten neu berechnet, die Agenten-Zahlen sind live.
   </footer>
 </main>
 
@@ -322,7 +323,8 @@
 
     const monat = d.monat || [];
     const voll = monat.filter(m => m.vollstaendig);
-    $("monat-sub").textContent = monat.length ? `${monatKurz(monat[0].monat)} bis ${monatKurz(monat[monat.length - 1].monat)} · schraffiert = Monat noch nicht vollständig` : "";
+    $("monat-sub").textContent = monat.length ? `${monatKurz(monat[0].monat)} bis ${monatKurz(monat[monat.length - 1].monat)} · schraffiert = Monat noch nicht vollständig` +
+      (d.statistik_stand ? ` · Bestellstatistik berechnet ${d.statistik_stand}` : "") : "";
     balken("chart-monat", monat, {
       wert: m => m.bestellungen, label: m => monatKurz(m.monat), teil: m => !m.vollstaendig,
       format: v => zahl(v),
@@ -417,7 +419,8 @@
       $("dot").className = "dot err";
       $("stand").textContent = "Keine Verbindung";
       $("fehler").textContent = "Die Daten konnten nicht geladen werden. " + e.message +
-        " Ist das Supabase-Projekt pausiert? Im Gratis-Plan wird es nach einer Woche ohne Nutzung pausiert und lässt sich im Supabase-Dashboard wieder starten.";
+        (/57014|timeout/i.test(e.message) ? " Die Abfrage hat zu lange gedauert. Bitte in einer Minute erneut versuchen." :
+         " Ist das Supabase-Projekt pausiert? Im Gratis-Plan wird es nach einer Woche ohne Nutzung pausiert und lässt sich im Supabase-Dashboard wieder starten.");
       $("fehler").classList.add("an");
     } finally {
       laeuft = false; $("neu").disabled = false;
