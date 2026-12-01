@@ -97,6 +97,23 @@
     h1 { font-size: 24px; }
   }
 
+  .filter { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; margin-top: 24px;
+            padding: 14px 16px; background: var(--panel); border-radius: 10px; }
+  .filter label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .filter select, .filter input {
+    font: inherit; font-size: 14px; color: var(--ink); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; min-width: 150px;
+  }
+  .filter input { min-width: 280px; }
+  .filter .note { margin: 0 0 8px; }
+  .aktiv-filter { display: inline-block; background: var(--key); color: #101418; font-weight: 600;
+                  font-size: 12px; padding: 1px 8px; border-radius: 99px; margin-left: 6px; }
+  .link { all: unset; cursor: pointer; font-weight: 700; text-decoration: underline; text-decoration-color: var(--line);
+          text-underline-offset: 3px; }
+  .link:hover { text-decoration-color: var(--ink); }
+  .link:focus-visible { outline: 2px solid var(--bar); outline-offset: 2px; }
+  @media (max-width: 600px) { .filter input, .filter select { min-width: 0; width: 100%; } .filter label { flex: 1 1 100%; } }
+
   /* Bröselmodus */
   .krume { all: unset; cursor: text; position: relative; display: inline-block;
            padding: .1em .45em; margin: -.1em -.45em; -webkit-tap-highlight-color: transparent; }
@@ -126,6 +143,17 @@
       <button id="neu" type="button">Aktualisieren</button>
     </div>
   </header>
+  <div class="filter" role="search">
+    <label>Jahr
+      <select id="f-jahr"><option value="">Alle Jahre</option></select>
+    </label>
+    <label>Unternehmen
+      <input id="f-kunde" type="search" list="f-kunden" placeholder="Alle Unternehmen – Name oder CUST-Nummer" autocomplete="off">
+      <datalist id="f-kunden"></datalist>
+    </label>
+    <button id="f-reset" type="button">Filter zurücksetzen</button>
+    <span class="note" id="f-hinweis">Das Jahr filtert die Bestellstatistik, das Unternehmen filtert alle Bereiche.</span>
+  </div>
   <div class="fehler" id="fehler"></div>
 
   <section class="hero">
@@ -134,7 +162,7 @@
   </section>
   <div class="kpis" id="kpis"></div>
 
-  <h2>Bestellungen pro Monat</h2>
+  <h2>Bestellungen pro Monat<span id="st-filter"></span></h2>
   <p class="sub" id="monat-sub"></p>
   <div class="chart" id="chart-monat"></div>
   <p class="befund" id="monat-befund"></p>
@@ -152,7 +180,7 @@
     </div>
   </div>
 
-  <h2>Agent 1 · Reaktivierung</h2>
+  <h2>Agent 1 · Reaktivierung<span id="a1-filter"></span></h2>
   <p class="sub">Kunden mit Bestellrückgang gegenüber dem Vorjahr und der Stand ihrer Mail-Entwürfe</p>
   <div class="kpis" id="kpis-a1"></div>
   <div class="grid2">
@@ -172,7 +200,7 @@
     <tbody id="kandidaten"></tbody>
   </table></div>
 
-  <h2>Agent 2 · Order Desk</h2>
+  <h2>Agent 2 · Order Desk<span id="a2-filter"></span></h2>
   <p class="sub">Eingehende Mails, die der Agent als Entwurf beantwortet. Gesendet wird erst nach Freigabe durch einen Menschen.</p>
   <div class="kpis" id="kpis-a2"></div>
   <h3 style="margin-top:28px">Neue Bestellungen <span class="note" style="font-weight:500">· live, noch nicht in der Statistik oben</span></h3>
@@ -237,6 +265,33 @@
     return e;
   }
 
+  // ---------- Filter ----------
+  const filter = { jahr: null, cust_id: null };
+  let kundenNamen = {};
+  const kundeLabel = (id) => kundenNamen[id] ? `${kundenNamen[id]} (${id})` : id;
+  function filterLink(name, cust_id) {
+    const b = el("button", { class: "link", type: "button", title: "Nach diesem Unternehmen filtern" }, name || cust_id);
+    b.addEventListener("click", () => { filterSetzen({ cust_id }); window.scrollTo({ top: 0, behavior: "smooth" }); });
+    return b;
+  }
+  function filterMarke(ziel, text) {
+    const box = $(ziel); box.replaceChildren();
+    if (text) box.append(el("span", { class: "aktiv-filter" }, text));
+  }
+  function monateLueckenlos(monat) {
+    if (!monat.length) return monat;
+    const nach = Object.fromEntries(monat.map(m => [m.monat, m]));
+    let [j, mo] = monat[0].monat.split("-").map(Number);
+    const [jz, moz] = monat[monat.length - 1].monat.split("-").map(Number);
+    const aus = [];
+    while (j < jz || (j === jz && mo <= moz)) {
+      const key = `${j}-${String(mo).padStart(2, "0")}`;
+      aus.push(nach[key] || { monat: key, bestellungen: 0, umsatz_chf: 0, anteil_verspaetet: null, vollstaendig: true, leer: true });
+      mo++; if (mo > 12) { mo = 1; j++; }
+    }
+    return aus;
+  }
+
   function kpis(ziel, liste) {
     const box = $(ziel); box.replaceChildren();
     for (const [wert, label] of liste) {
@@ -246,10 +301,10 @@
     }
   }
 
-  function zeilen(ziel, rows, spalten) {
+  function zeilen(ziel, rows, spalten, leer = "Noch keine Einträge") {
     const tb = $(ziel); tb.replaceChildren();
     if (!rows.length) {
-      const tr = el("tr"); const td = el("td", { colspan: spalten.length }, "Noch keine Einträge");
+      const tr = el("tr"); const td = el("td", { colspan: spalten.length }, leer);
       td.style.color = "var(--muted)"; tr.append(td); tb.append(tr); return;
     }
     for (const r of rows) {
@@ -329,28 +384,47 @@
   }
 
   let letzte = null;
+  function expressSatz(la) {
+    const e = la.find(r => r.lieferart === "Express"), st = la.find(r => r.lieferart === "Standard");
+    if (e && e.bestellungen && !e.verspaetet && st && st.verspaetet) return " Verspätet sind nur Standardlieferungen; Express kam immer rechtzeitig.";
+    return "";
+  }
   function zeigen(d) {
     letzte = d;
     const k = d.kennzahlen || {};
-    $("hero-zahl").textContent = zahl(k.anteil_verspaetet, 1) + " %";
-    $("hero-text").textContent = `der ${zahl(k.bestellungen)} versandten Bestellungen zwischen ${datum(k.von)} und ${datum(k.bis)} kamen zu spät (${zahl(k.verspaetet)} Lieferungen). Betroffen ist ausschliesslich der Standardversand.`;
+    const a = d.auswahl || {};
+    const wer = a.cust_id ? ` von ${a.name || a.cust_id}` : "";
+    const wann = a.jahr ? ` im Jahr ${a.jahr}` : "";
+    const marke = [a.jahr, a.cust_id ? (a.name || a.cust_id) : null].filter(Boolean).join(" · ");
+    filterMarke("st-filter", marke);
+    filterMarke("a1-filter", a.cust_id ? (a.name || a.cust_id) : "");
+    filterMarke("a2-filter", a.cust_id ? (a.name || a.cust_id) : "");
+    if (!k.bestellungen) {
+      $("hero-zahl").textContent = "–";
+      $("hero-text").textContent = `Keine versandten Bestellungen${wer}${wann}.`;
+    } else {
+      $("hero-zahl").textContent = zahl(k.anteil_verspaetet, 1) + " %";
+      $("hero-text").textContent = `der ${zahl(k.bestellungen)} versandten Bestellungen${wer}${wann} (${datum(k.von)} bis ${datum(k.bis)}) kamen zu spät, also ${zahl(k.verspaetet)} Lieferungen.` + expressSatz(d.lieferart || []);
+    }
     kpis("kpis", [
       [zahl(k.bestellungen), "versandte Bestellungen"],
       [zahl((k.umsatz_chf || 0) / 1e6, 1) + " Mio.", "Umsatz in CHF"],
       [zahl(k.verspaetet), "verspätete Lieferungen"],
       [zahl(k.offene_rechnungen), "offene Rechnungen"],
-      [zahl(k.kunden), "Kunden"],
+      [zahl(k.kunden), "Kunden mit Bestellungen"],
     ]);
 
-    const monat = d.monat || [];
-    const voll = monat.filter(m => m.vollstaendig);
+    const monat = monateLueckenlos(d.monat || []);
+    const voll = monat.filter(m => m.vollstaendig && !m.leer);
     $("monat-sub").textContent = monat.length ? `${monatKurz(monat[0].monat)} bis ${monatKurz(monat[monat.length - 1].monat)} · schraffiert = Monat noch nicht vollständig` +
       (d.statistik_stand ? ` · Bestellstatistik berechnet ${d.statistik_stand}` : "") : "";
     balken("chart-monat", monat, {
       wert: m => m.bestellungen, label: m => monatKurz(m.monat), teil: m => !m.vollstaendig,
       format: v => zahl(v),
-      tip: m => `${monatKurz(m.monat)}: ${zahl(m.bestellungen)} Bestellungen · ${chf(m.umsatz_chf)}${m.vollstaendig ? "" : " (unvollständig)"}`,
+      tip: m => m.leer ? `${monatKurz(m.monat)}: keine Bestellungen` :
+        `${monatKurz(m.monat)}: ${zahl(m.bestellungen)} Bestellungen · ${chf(m.umsatz_chf)}${m.vollstaendig ? "" : " (unvollständig)"}`,
     });
+    $("monat-befund").textContent = "";
     if (voll.length) {
       const schnitt = voll.reduce((s, m) => s + m.bestellungen, 0) / voll.length;
       const mn = voll.reduce((a, b) => a.bestellungen < b.bestellungen ? a : b);
@@ -358,9 +432,9 @@
       $("monat-befund").textContent = `Im Schnitt ${zahl(schnitt)} Bestellungen pro vollständigem Monat; am wenigsten im ${monatKurz(mn.monat)} (${zahl(mn.bestellungen)}), am meisten im ${monatKurz(mx.monat)} (${zahl(mx.bestellungen)}).`;
     }
     balken("chart-anteil", monat, {
-      wert: m => m.anteil_verspaetet, label: m => monatKurz(m.monat), teil: m => !m.vollstaendig,
+      wert: m => m.anteil_verspaetet || 0, label: m => monatKurz(m.monat), teil: m => !m.vollstaendig,
       format: v => zahl(v, v % 1 ? 1 : 0) + " %", hoehe: 220,
-      tip: m => `${monatKurz(m.monat)}: ${zahl(m.anteil_verspaetet, 1)} % verspätet`,
+      tip: m => m.leer ? `${monatKurz(m.monat)}: keine Bestellungen` : `${monatKurz(m.monat)}: ${zahl(m.anteil_verspaetet, 1)} % verspätet`,
     });
 
     const la = d.lieferart || [];
@@ -369,6 +443,7 @@
       format: r => zahl(r.anteil_verspaetet, 1) + " %",
     });
     const std = la.find(r => r.lieferart === "Standard"), exp = la.find(r => r.lieferart === "Express");
+    $("lieferart-befund").textContent = "";
     if (std && exp)
       $("lieferart-befund").textContent = `Standard: ${zahl(std.verspaetet)} von ${zahl(std.bestellungen)} Bestellungen verspätet, im Schnitt ${zahl(std.tage_im_schnitt, 1)} Tage. Express: ${zahl(exp.verspaetet)} von ${zahl(exp.bestellungen)} verspätet, im Schnitt ${zahl(exp.tage_im_schnitt, 1)} Tag.`;
 
@@ -390,7 +465,7 @@
     hbars("status", st, { name: r => r.status, wert: r => r.kunden, max: stMax, format: r => zahl(r.kunden) });
 
     zeilen("kandidaten", d.kandidaten || [], [
-      { f: r => { const s = el("span"); s.append(el("strong", {}, r.name), el("br"), el("span", { class: "note" }, r.cust_id)); return s; } },
+      { f: r => { const s = el("span"); s.append(filterLink(r.name, r.cust_id), el("br"), el("span", { class: "note" }, r.cust_id)); return s; } },
       { f: r => r.country },
       { n: 1, f: r => zahl(r.best_vj) },
       { n: 1, f: r => zahl(r.best_aj) },
@@ -398,7 +473,7 @@
       { f: r => r.muster },
       { f: r => { const s = el("span"); s.append(el("span", { class: "pill" }, r.status.split(" – ")[0]));
                   if (r.mail_status) s.append(el("br"), el("span", { class: "note" }, r.mail_status)); return s; } },
-    ]);
+    ], a.cust_id ? "Für dieses Unternehmen gibt es keinen Bestellrückgang von mehr als 10 %." : "Noch keine Einträge");
 
     kpis("kpis-a2", [
       [zahl(k.agent2_mails), "beantwortete Mails"],
@@ -412,7 +487,7 @@
     zeilen("neue", d.neue_liste || [], [
       { f: r => r.zeit },
       { f: r => r.order_id },
-      { f: r => { const s = el("span"); s.append(el("strong", {}, r.name || r.cust_id), el("br"), el("span", { class: "note" }, r.cust_id)); return s; } },
+      { f: r => { const s = el("span"); s.append(filterLink(r.name, r.cust_id), el("br"), el("span", { class: "note" }, r.cust_id)); return s; } },
       { n: 1, f: r => zahl(r.menge) },
       { f: r => r.express ? "Express" : "Standard" },
       { f: r => el("span", { class: "pill" }, STATUS[r.status] || r.status) },
@@ -425,24 +500,32 @@
     zeilen("log", d.log || [], [
       { f: r => r.zeit },
       { f: r => r.agent === "agent1" ? "Agent 1" : "Agent 2" },
-      { f: r => r.kunde || "–" },
+      { f: r => r.kunde ? filterLink(r.kunde, r.kunde) : "–" },
       { f: r => r.entscheidung },
     ]);
   }
 
-  let laeuft = false, broesel = false;
+  let anfrage = 0, broesel = false;
+  async function rpc(name, body) {
+    const res = await fetch(SUPABASE_URL + "/rest/v1/rpc/" + name, {
+      method: "POST",
+      headers: { apikey: SUPABASE_KEY, "Content-Type": "application/json" },
+      body: JSON.stringify(body || {}),
+      cache: "no-store",
+    });
+    if (!res.ok) throw new Error(`Supabase antwortet mit ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    return res.json();
+  }
   async function laden() {
-    if (laeuft || broesel) return; laeuft = true;
+    if (broesel) return;
+    const nr = ++anfrage;
     $("neu").disabled = true;
     try {
-      const res = await fetch(SUPABASE_URL + "/rest/v1/rpc/dashboard_daten", {
-        method: "POST",
-        headers: { apikey: SUPABASE_KEY, "Content-Type": "application/json" },
-        body: "{}",
-        cache: "no-store",
-      });
-      if (!res.ok) throw new Error(`Supabase antwortet mit ${res.status}: ${(await res.text()).slice(0, 200)}`);
-      const d = await res.json();
+      const body = {};
+      if (filter.jahr) body.p_jahr = filter.jahr;
+      if (filter.cust_id) body.p_cust_id = filter.cust_id;
+      const d = await rpc("dashboard_daten", body);
+      if (nr !== anfrage) return;          // inzwischen wurde ein anderer Filter gewählt
       zeigen(d);
       $("stand").textContent = "Stand " + (d.stand || new Date().toLocaleString("de-CH"));
       $("dot").className = "dot ok";
@@ -455,9 +538,50 @@
          " Ist das Supabase-Projekt pausiert? Im Gratis-Plan wird es nach einer Woche ohne Nutzung pausiert und lässt sich im Supabase-Dashboard wieder starten.");
       $("fehler").classList.add("an");
     } finally {
-      laeuft = false; $("neu").disabled = false;
+      if (nr === anfrage) $("neu").disabled = false;
     }
   }
+
+  function filterSetzen(neu) {
+    Object.assign(filter, neu);
+    $("f-jahr").value = filter.jahr ? String(filter.jahr) : "";
+    $("f-kunde").value = filter.cust_id ? kundeLabel(filter.cust_id) : "";
+    const q = new URLSearchParams();
+    if (filter.jahr) q.set("jahr", filter.jahr);
+    if (filter.cust_id) q.set("kunde", filter.cust_id);
+    const url = location.pathname + (q.toString() ? "?" + q : "");
+    try { history.replaceState(null, "", url); } catch (e) { /* file:// */ }
+    laden();
+  }
+  async function filterVorbereiten() {
+    const q = new URLSearchParams(location.search);
+    const j = parseInt(q.get("jahr"), 10);
+    filter.jahr = Number.isFinite(j) ? j : null;
+    filter.cust_id = /^CUST-\d+$/.test(q.get("kunde") || "") ? q.get("kunde") : null;
+    try {
+      const f = await rpc("dashboard_filter");
+      for (const jahr of f.jahre || []) $("f-jahr").append(el("option", { value: jahr }, String(jahr)));
+      const dl = $("f-kunden");
+      for (const u of f.unternehmen || []) {
+        kundenNamen[u.cust_id] = u.name;
+        dl.append(el("option", { value: `${u.name} (${u.cust_id})` }));
+      }
+    } catch (e) { /* Filterlisten fehlen, Dashboard läuft trotzdem */ }
+    $("f-jahr").value = filter.jahr ? String(filter.jahr) : "";
+    $("f-kunde").value = filter.cust_id ? kundeLabel(filter.cust_id) : "";
+  }
+  $("f-jahr").addEventListener("change", (e) => filterSetzen({ jahr: e.target.value ? Number(e.target.value) : null }));
+  function kundeAusEingabe() {
+    const v = $("f-kunde").value.trim();
+    if (!v) { if (filter.cust_id) filterSetzen({ cust_id: null }); return; }
+    const m = v.match(/(CUST-\d+)/i);
+    const id = m ? m[1].toUpperCase() : Object.keys(kundenNamen).find(c => kundenNamen[c].toLowerCase() === v.toLowerCase());
+    if (id && id !== filter.cust_id) filterSetzen({ cust_id: id });
+  }
+  $("f-kunde").addEventListener("change", kundeAusEingabe);
+  $("f-kunde").addEventListener("input", () => { if ($("f-kunde").value === "" || /\(CUST-\d+\)$/.test($("f-kunde").value)) kundeAusEingabe(); });
+  $("f-kunde").addEventListener("keydown", (e) => { if (e.key === "Enter") kundeAusEingabe(); });
+  $("f-reset").addEventListener("click", () => filterSetzen({ jahr: null, cust_id: null }));
 
   // ---------- Bröselmodus (versteckter Knopf: der Punkt im Titel) ----------
   const KRUEMEL = ["#e9b949", "#d99a2b", "#f2d27a", "#c47f22", "#a8661c"];
@@ -607,7 +731,7 @@
   $("neu").addEventListener("click", laden);
   let rt;
   window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { if (letzte && !broesel) zeigen(letzte); }, 150); });
-  laden();
+  filterVorbereiten().then(laden);
   setInterval(() => { if (!document.hidden) laden(); }, INTERVALL_MS);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) laden(); });
 })();
