@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Swiss Crunch AG · Live-Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#ffffff, #101418);
+    --ink: light-dark(#101418, #eef1f4);
+    --muted: light-dark(#5b6670, #9aa5af);
+    --line: light-dark(#e3e7eb, #2a3138);
+    --panel: light-dark(#f6f7f9, #171c21);
+    --bar: light-dark(#3d5a73, #8fb0cc);
+    --bar-soft: light-dark(#b9c8d5, #45596b);
+    --key: #ffd84a;
+    --bad: light-dark(#b3261e, #f2867f);
+    --ok: light-dark(#1f7a4d, #6fcf9a);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: Manrope, system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-size: 15px; line-height: 1.5;
+  }
+  main { max-width: 1120px; margin: 0 auto; padding: 32px 24px 64px; }
+  h1, h2, h3 { font-weight: 700; letter-spacing: -0.01em; margin: 0; }
+  h1 { font-size: 30px; }
+  h2 { font-size: 21px; margin: 48px 0 6px; padding-top: 24px; border-top: 1px solid var(--line); }
+  h3 { font-size: 15px; margin: 0 0 10px; }
+  .sub { color: var(--muted); margin: 4px 0 0; }
+  header { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+  .live { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); display: inline-block; margin-right: 6px; }
+  .dot.ok { background: var(--ok); }
+  .dot.err { background: var(--bad); }
+  button {
+    font: inherit; font-weight: 600; font-size: 13px; color: var(--ink); background: transparent;
+    border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; cursor: pointer;
+  }
+  button:hover { border-color: var(--muted); }
+  .fehler { display: none; margin-top: 16px; padding: 12px 14px; border-radius: 8px;
+    border: 1px solid var(--bad); color: var(--bad); font-size: 14px; }
+  .fehler.an { display: block; }
+
+  .hero { display: grid; grid-template-columns: auto 1fr; gap: 28px; align-items: center; margin-top: 32px; }
+  .hero .zahl { font-size: 64px; font-weight: 700; line-height: 1; padding: 6px 14px; background: var(--key); color: #101418; border-radius: 6px; }
+  .hero p { margin: 0; max-width: 60ch; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-top: 24px; }
+  .kpi { background: var(--panel); border-radius: 10px; padding: 14px 16px; }
+  .kpi .w { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .kpi .l { color: var(--muted); font-size: 13px; }
+
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; margin-top: 20px; }
+  .chart { position: relative; margin-top: 16px; }
+  .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .chart text { fill: var(--muted); font-size: 11px; font-family: inherit; }
+  .chart .gl { stroke: var(--line); stroke-width: 1; }
+  .chart .bar { fill: var(--bar); }
+  .chart .bar.teil { fill: url(#schraffur); }
+  .chart .hit { fill: transparent; cursor: default; }
+  .chart .hit:hover + .bar, .chart g.m:hover .bar { opacity: .75; }
+  .befund { margin: 12px 0 0; max-width: 70ch; }
+  .note { color: var(--muted); font-size: 13px; margin-top: 6px; }
+  .tip { position: absolute; pointer-events: none; background: var(--ink); color: var(--bg);
+    font-size: 12px; padding: 6px 9px; border-radius: 6px; white-space: nowrap; opacity: 0; transition: opacity .1s; }
+
+  .hbar { display: grid; grid-template-columns: minmax(140px, 230px) 1fr 52px; align-items: center; gap: 10px; margin: 8px 0; font-size: 14px; }
+  .hbar .spur { height: 14px; background: var(--panel); border-radius: 0 4px 4px 0; position: relative; }
+  .hbar .fuell { height: 100%; background: var(--bar); border-radius: 0 4px 4px 0; }
+  .hbar .fuell.soft { background: var(--bar-soft); position: absolute; top: 0; left: 0; }
+  .hbar .fuell.vorne { position: absolute; top: 0; left: 0; }
+  .hbar .w { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .legende { display: flex; gap: 16px; font-size: 13px; color: var(--muted); margin-top: 8px; }
+  .legende i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -2px; margin-right: 6px; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 12px; }
+  th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  td { padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+  .neg { color: var(--bad); font-weight: 600; }
+  .pill { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 99px; border: 1px solid var(--line); white-space: nowrap; }
+  .tabwrap { overflow-x: auto; }
+  footer { margin-top: 56px; color: var(--muted); font-size: 12px; border-top: 1px solid var(--line); padding-top: 16px; }
+
+  @media (max-width: 600px) {
+    main { padding: 20px 16px 48px; }
+    .hero { grid-template-columns: 1fr; gap: 14px; }
+    .hero .zahl { font-size: 48px; justify-self: start; }
+    .grid2 { grid-template-columns: 1fr; }
+    .hbar { grid-template-columns: 1fr 52px; }
+    .hbar .spur { grid-column: 1 / -1; order: 3; }
+    h1 { font-size: 24px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Swiss Crunch AG · Live-Dashboard</h1>
+      <p class="sub">Bestellungen, Lieferverzug und die beiden Agenten, direkt aus Supabase</p>
+    </div>
+    <div class="live">
+      <span><span class="dot" id="dot"></span><span id="stand">Lade Daten …</span></span>
+      <button id="neu" type="button">Aktualisieren</button>
+    </div>
+  </header>
+  <div class="fehler" id="fehler"></div>
+
+  <section class="hero">
+    <div class="zahl" id="hero-zahl">–</div>
+    <p id="hero-text">der Bestellungen kommen zu spät.</p>
+  </section>
+  <div class="kpis" id="kpis"></div>
+
+  <h2>Bestellungen pro Monat</h2>
+  <p class="sub" id="monat-sub"></p>
+  <div class="chart" id="chart-monat"></div>
+  <p class="befund" id="monat-befund"></p>
+
+  <div class="grid2">
+    <div>
+      <h3>Verspätung nach Lieferart</h3>
+      <div id="lieferart"></div>
+      <p class="befund" id="lieferart-befund"></p>
+    </div>
+    <div>
+      <h3>Anteil verspätet pro Monat</h3>
+      <div class="chart" id="chart-anteil"></div>
+      <p class="note">Gleichbleibend um 21–22 %: Das Problem ist strukturell und nicht saisonal.</p>
+    </div>
+  </div>
+
+  <h2>Agent 1 · Reaktivierung</h2>
+  <p class="sub">Kunden mit Bestellrückgang gegenüber dem Vorjahr und der Stand ihrer Mail-Entwürfe</p>
+  <div class="kpis" id="kpis-a1"></div>
+  <div class="grid2">
+    <div>
+      <h3>Muster des Rückgangs</h3>
+      <div id="muster"></div>
+      <div class="legende"><span><i style="background:var(--bar-soft)"></i>Kunden</span><span><i style="background:var(--bar)"></i>davon Mail-Kandidaten</span></div>
+    </div>
+    <div>
+      <h3>Status der Kunden mit Rückgang</h3>
+      <div id="status"></div>
+    </div>
+  </div>
+  <h3 style="margin-top:28px">Grösster Rückgang (Top 12)</h3>
+  <div class="tabwrap"><table>
+    <thead><tr><th>Kunde</th><th>Land</th><th class="n">Vorjahr</th><th class="n">Aktuell</th><th class="n">Δ</th><th>Muster</th><th>Status</th></tr></thead>
+    <tbody id="kandidaten"></tbody>
+  </table></div>
+
+  <h2>Agent 2 · Order Desk</h2>
+  <p class="sub">Eingehende Mails, die der Agent als Entwurf beantwortet. Gesendet wird erst nach Freigabe durch einen Menschen.</p>
+  <div class="kpis" id="kpis-a2"></div>
+  <div class="grid2">
+    <div>
+      <h3>Antwortarten</h3>
+      <div class="tabwrap"><table>
+        <thead><tr><th>Antwortart</th><th class="n">Mails</th><th class="n">unklar</th></tr></thead>
+        <tbody id="arten"></tbody>
+      </table></div>
+    </div>
+    <div>
+      <h3>Letzte Schritte im Log</h3>
+      <div class="tabwrap"><table>
+        <thead><tr><th>Zeit</th><th>Agent</th><th>Kunde</th><th>Entscheidung</th></tr></thead>
+        <tbody id="log"></tbody>
+      </table></div>
+    </div>
+  </div>
+
+  <footer>
+    Quelle: Supabase-Projekt «swisscrunch», Funktion <code>dashboard_daten()</code>. Die Seite zeigt nur Zusammenfassungen,
+    keine E-Mail-Adressen, Gutscheincodes oder Mail-Texte. Aktualisiert sich automatisch jede Minute.
+  </footer>
+</main>
+
+<script>
+(() => {
+  // Öffentlicher Schlüssel: gibt nur die Funktion dashboard_daten() frei, keine Tabellen.
+  const SUPABASE_URL = "https://jhegvnyhmuncmjcpcrkb.supabase.co";
+  const SUPABASE_KEY = "sb_publishable_5QbtcgU-_-ymNWqJLppQVg_7vPPaRYX";
+  const INTERVALL_MS = 60000;
+
+  const $ = (id) => document.getElementById(id);
+  const zahl = (v, d = 0) => (v == null || isNaN(v)) ? "–" :
+    Number(v).toLocaleString("de-CH", { minimumFractionDigits: d, maximumFractionDigits: d });
+  const chf = (v) => {
+    if (v == null) return "–";
+    if (v >= 1e6) return "CHF " + zahl(v / 1e6, 1) + " Mio.";
+    return "CHF " + zahl(v);
+  };
+  const datum = (s) => s ? s.split("-").reverse().join(".") : "–";
+  const MONATE = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
+  const monatKurz = (m) => { const [j, mo] = m.split("-"); return MONATE[+mo - 1] + " " + j.slice(2); };
+
+  function el(tag, attrs = {}, text) {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  const SVGNS = "http://www.w3.org/2000/svg";
+  function sv(tag, attrs = {}, text) {
+    const e = document.createElementNS(SVGNS, tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    if (text != null) e.textContent = text;
+    return e;
+  }
+
+  function kpis(ziel, liste) {
+    const box = $(ziel); box.replaceChildren();
+    for (const [wert, label] of liste) {
+      const k = el("div", { class: "kpi" });
+      k.append(el("div", { class: "w" }, wert), el("div", { class: "l" }, label));
+      box.append(k);
+    }
+  }
+
+  function zeilen(ziel, rows, spalten) {
+    const tb = $(ziel); tb.replaceChildren();
+    if (!rows.length) {
+      const tr = el("tr"); const td = el("td", { colspan: spalten.length }, "Noch keine Einträge");
+      td.style.color = "var(--muted)"; tr.append(td); tb.append(tr); return;
+    }
+    for (const r of rows) {
+      const tr = el("tr");
+      for (const s of spalten) {
+        const td = el("td", s.n ? { class: "n" } : {});
+        const inhalt = s.f(r);
+        if (inhalt instanceof Node) td.append(inhalt); else td.textContent = inhalt;
+        if (s.cls) { const c = s.cls(r); if (c) td.classList.add(c); }
+        tr.append(td);
+      }
+      tb.append(tr);
+    }
+  }
+
+  // Vertikales Balkendiagramm mit Hover-Tooltip
+  function balken(ziel, daten, { wert, label, tip, teil, format, hoehe = 260 }) {
+    const box = $(ziel); box.replaceChildren();
+    if (!daten.length) { box.append(el("p", { class: "note" }, "Keine Daten")); return; }
+    const W = Math.max(box.clientWidth || 600, 280), H = hoehe, L = 52, R = 4, T = 10, B = 26;
+    const max = Math.max(...daten.map(wert)) || 1;
+    const schritt = Math.pow(10, Math.floor(Math.log10(max)));
+    const top = Math.ceil(max / schritt) * schritt;
+    const svg = sv("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": ziel });
+    const defs = sv("defs");
+    const pat = sv("pattern", { id: "schraffur", width: 6, height: 6, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" });
+    pat.append(sv("rect", { width: 6, height: 6, fill: "var(--bar-soft)" }), sv("line", { x1: 0, y1: 0, x2: 0, y2: 6, stroke: "var(--bar)", "stroke-width": 2 }));
+    defs.append(pat); svg.append(defs);
+    const y = (v) => T + (H - T - B) * (1 - v / top);
+    for (let i = 0; i <= 4; i++) {
+      const v = top * i / 4;
+      svg.append(sv("line", { class: "gl", x1: L, x2: W - R, y1: y(v), y2: y(v) }));
+      svg.append(sv("text", { x: L - 8, y: y(v) + 4, "text-anchor": "end" }, format(v)));
+    }
+    const bw = (W - L - R) / daten.length;
+    const tipEl = el("div", { class: "tip" });
+    daten.forEach((d, i) => {
+      const x = L + i * bw + 2, w = Math.max(bw - 4, 2), v = wert(d);
+      const g = sv("g", { class: "m" });
+      const yy = y(v), h = (H - B) - yy;
+      const r = Math.min(4, w / 2, h);
+      const path = `M${x},${H - B} V${yy + r} Q${x},${yy} ${x + r},${yy} H${x + w - r} Q${x + w},${yy} ${x + w},${yy + r} V${H - B} Z`;
+      g.append(sv("path", { d: path, class: "bar" + (teil && teil(d) ? " teil" : "") }));
+      const hit = sv("rect", { class: "hit", x: L + i * bw, y: T, width: bw, height: H - T - B });
+      hit.addEventListener("mouseenter", () => {
+        tipEl.textContent = tip(d); tipEl.style.opacity = 1;
+        const rect = box.getBoundingClientRect(), f = rect.width / W;
+        const left = Math.min(Math.max((x + w / 2) * f - tipEl.offsetWidth / 2, 0), rect.width - tipEl.offsetWidth);
+        tipEl.style.left = left + "px"; tipEl.style.top = Math.max(yy * f - 36, 0) + "px";
+      });
+      hit.addEventListener("mouseleave", () => { tipEl.style.opacity = 0; });
+      g.append(hit);
+      svg.append(g);
+      const jede = Math.ceil(46 / bw);
+      if (i % jede === 0)
+        svg.append(sv("text", { x: x + w / 2, y: H - 8, "text-anchor": "middle" }, label(d)));
+    });
+    box.append(svg, tipEl);
+  }
+
+  function hbars(ziel, rows, { name, wert, max, format, innen }) {
+    const box = $(ziel); box.replaceChildren();
+    for (const r of rows) {
+      const z = el("div", { class: "hbar" });
+      const spur = el("div", { class: "spur" });
+      if (innen) {
+        const a = el("div", { class: "fuell soft" }); a.style.width = (wert(r) / max * 100) + "%";
+        const b = el("div", { class: "fuell vorne" }); b.style.width = (innen(r) / max * 100) + "%";
+        spur.append(a, b);
+      } else {
+        const a = el("div", { class: "fuell" }); a.style.width = (wert(r) / max * 100) + "%"; spur.append(a);
+      }
+      z.title = format(r);
+      z.append(el("span", {}, name(r)), spur, el("span", { class: "w" }, innen ? zahl(wert(r)) : format(r)));
+      box.append(z);
+    }
+  }
+
+  let letzte = null;
+  function zeigen(d) {
+    letzte = d;
+    const k = d.kennzahlen || {};
+    $("hero-zahl").textContent = zahl(k.anteil_verspaetet, 1) + " %";
+    $("hero-text").textContent = `der ${zahl(k.bestellungen)} Bestellungen zwischen ${datum(k.von)} und ${datum(k.bis)} kamen zu spät (${zahl(k.verspaetet)} Lieferungen). Betroffen ist ausschliesslich der Standardversand.`;
+    kpis("kpis", [
+      [zahl(k.bestellungen), "Bestellungen"],
+      [zahl((k.umsatz_chf || 0) / 1e6, 1) + " Mio.", "Umsatz in CHF"],
+      [zahl(k.verspaetet), "verspätete Lieferungen"],
+      [zahl(k.offene_rechnungen), "offene Rechnungen"],
+      [zahl(k.kunden), "Kunden"],
+    ]);
+
+    const monat = d.monat || [];
+    const voll = monat.filter(m => m.vollstaendig);
+    $("monat-sub").textContent = monat.length ? `${monatKurz(monat[0].monat)} bis ${monatKurz(monat[monat.length - 1].monat)} · schraffiert = Monat noch nicht vollständig` : "";
+    balken("chart-monat", monat, {
+      wert: m => m.bestellungen, label: m => monatKurz(m.monat), teil: m => !m.vollstaendig,
+      format: v => zahl(v),
+      tip: m => `${monatKurz(m.monat)}: ${zahl(m.bestellungen)} Bestellungen · ${chf(m.umsatz_chf)}${m.vollstaendig ? "" : " (unvollständig)"}`,
+    });
+    if (voll.length) {
+      const schnitt = voll.reduce((s, m) => s + m.bestellungen, 0) / voll.length;
+      const mn = voll.reduce((a, b) => a.bestellungen < b.bestellungen ? a : b);
+      const mx = voll.reduce((a, b) => a.bestellungen > b.bestellungen ? a : b);
+      $("monat-befund").textContent = `Im Schnitt ${zahl(schnitt)} Bestellungen pro vollständigem Monat; am wenigsten im ${monatKurz(mn.monat)} (${zahl(mn.bestellungen)}), am meisten im ${monatKurz(mx.monat)} (${zahl(mx.bestellungen)}).`;
+    }
+    balken("chart-anteil", monat, {
+      wert: m => m.anteil_verspaetet, label: m => monatKurz(m.monat), teil: m => !m.vollstaendig,
+      format: v => zahl(v, v % 1 ? 1 : 0) + " %", hoehe: 220,
+      tip: m => `${monatKurz(m.monat)}: ${zahl(m.anteil_verspaetet, 1)} % verspätet`,
+    });
+
+    const la = d.lieferart || [];
+    hbars("lieferart", la, {
+      name: r => `${r.lieferart} (Richtwert ${r.richtwert_tage} Tage)`, wert: r => r.anteil_verspaetet, max: 100,
+      format: r => zahl(r.anteil_verspaetet, 1) + " %",
+    });
+    const std = la.find(r => r.lieferart === "Standard"), exp = la.find(r => r.lieferart === "Express");
+    if (std && exp)
+      $("lieferart-befund").textContent = `Standard: ${zahl(std.verspaetet)} von ${zahl(std.bestellungen)} Bestellungen verspätet, im Schnitt ${zahl(std.tage_im_schnitt, 1)} Tage. Express: ${zahl(exp.verspaetet)} von ${zahl(exp.bestellungen)} verspätet, im Schnitt ${zahl(exp.tage_im_schnitt, 1)} Tag.`;
+
+    kpis("kpis-a1", [
+      [zahl(k.kunden_rueckgang), "Kunden mit Rückgang"],
+      [zahl(k.mail_kandidaten), "Mail-Kandidaten"],
+      [zahl(k.mail_entwuerfe), "Mail-Entwürfe"],
+      [zahl(k.freigegeben), "freigegeben"],
+      [zahl(k.gmail_entwuerfe), "in Gmail als Entwurf"],
+    ]);
+    const mu = d.muster || [];
+    const muMax = Math.max(1, ...mu.map(r => r.kunden));
+    hbars("muster", mu, {
+      name: r => r.muster, wert: r => r.kunden, innen: r => r.mail_kandidaten, max: muMax,
+      format: r => `${r.kunden} Kunden, davon ${r.mail_kandidaten} Mail-Kandidaten`,
+    });
+    const st = d.status || [];
+    const stMax = Math.max(1, ...st.map(r => r.kunden));
+    hbars("status", st, { name: r => r.status, wert: r => r.kunden, max: stMax, format: r => zahl(r.kunden) });
+
+    zeilen("kandidaten", d.kandidaten || [], [
+      { f: r => { const s = el("span"); s.append(el("strong", {}, r.name), el("br"), el("span", { class: "note" }, r.cust_id)); return s; } },
+      { f: r => r.country },
+      { n: 1, f: r => zahl(r.best_vj) },
+      { n: 1, f: r => zahl(r.best_aj) },
+      { n: 1, f: r => zahl(r.veraenderung_prozent) + " %", cls: () => "neg" },
+      { f: r => r.muster },
+      { f: r => { const s = el("span"); s.append(el("span", { class: "pill" }, r.status.split(" – ")[0]));
+                  if (r.mail_status) s.append(el("br"), el("span", { class: "note" }, r.mail_status)); return s; } },
+    ]);
+
+    kpis("kpis-a2", [
+      [zahl(k.agent2_mails), "beantwortete Mails"],
+      [zahl(k.agent2_unklar), "davon unklar → Mensch"],
+      [zahl(k.neue_bestellungen), "neue Bestellungen"],
+      [zahl(k.kulanzfaelle), "Kulanzfälle"],
+    ]);
+    zeilen("arten", d.arten || [], [
+      { f: r => r.antwortart.replaceAll("_", " ") },
+      { n: 1, f: r => zahl(r.mails) },
+      { n: 1, f: r => zahl(r.unklar) },
+    ]);
+    zeilen("log", d.log || [], [
+      { f: r => r.zeit },
+      { f: r => r.agent === "agent1" ? "Agent 1" : "Agent 2" },
+      { f: r => r.kunde || "–" },
+      { f: r => r.entscheidung },
+    ]);
+  }
+
+  let laeuft = false;
+  async function laden() {
+    if (laeuft) return; laeuft = true;
+    $("neu").disabled = true;
+    try {
+      const res = await fetch(SUPABASE_URL + "/rest/v1/rpc/dashboard_daten", {
+        method: "POST",
+        headers: { apikey: SUPABASE_KEY, "Content-Type": "application/json" },
+        body: "{}",
+        cache: "no-store",
+      });
+      if (!res.ok) throw new Error(`Supabase antwortet mit ${res.status}: ${(await res.text()).slice(0, 200)}`);
+      const d = await res.json();
+      zeigen(d);
+      $("stand").textContent = "Stand " + (d.stand || new Date().toLocaleString("de-CH"));
+      $("dot").className = "dot ok";
+      $("fehler").classList.remove("an");
+    } catch (e) {
+      $("dot").className = "dot err";
+      $("stand").textContent = "Keine Verbindung";
+      $("fehler").textContent = "Die Daten konnten nicht geladen werden. " + e.message +
+        " Ist das Supabase-Projekt pausiert? Im Gratis-Plan wird es nach einer Woche ohne Nutzung pausiert und lässt sich im Supabase-Dashboard wieder starten.";
+      $("fehler").classList.add("an");
+    } finally {
+      laeuft = false; $("neu").disabled = false;
+    }
+  }
+  $("neu").addEventListener("click", laden);
+  let rt;
+  window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { if (letzte) zeigen(letzte); }, 150); });
+  laden();
+  setInterval(() => { if (!document.hidden) laden(); }, INTERVALL_MS);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) laden(); });
+})();
+</script>
+</body>
+</html>
