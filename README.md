@@ -16,7 +16,7 @@ abwanderung_*, mail_entwurf,                                        ├─► da
 agent2_entwurf, bestell_log, agent_log ──────────── live ───────────┘
 ```
 
-- **Bestellstatistik** (Kennzahlen oben, Monatsdiagramm, Lieferart, Anteil verspätet): Sie stammt aus der
+- **Bestellstatistik** (Kennzahlen oben, Umsatz pro Monat, Lieferart, Anteil verspätet): Sie stammt aus der
   vorberechneten Tabelle `dashboard_kunde_monat`, also versandten Bestellungen je Unternehmen, Monat und Lieferart.
   Die Datenbank berechnet sie **alle 5 Minuten** neu (pg_cron-Job `dashboard-statistik`). Der Grund: Abfragen über
   den öffentlichen Schlüssel bricht Supabase nach 3 Sekunden ab, und eine Auswertung über alle 375'000 Bestellungen
@@ -24,7 +24,7 @@ agent2_entwurf, bestell_log, agent_log ──────────── live
 - **Agent 1 und Agent 2** (Kacheln, Tabellen, Log): Diese Bereiche kommen **live** aus den Agenten-Tabellen.
 - **Die Website** lädt sich **jede Minute** neu. Mit dem Knopf «Aktualisieren» geht es sofort.
 
-Wann die Statistik zuletzt berechnet wurde, steht unter «Bestellungen pro Monat» («Bestellstatistik berechnet …»).
+Wann die Statistik zuletzt berechnet wurde, steht unter «Umsatz pro Monat» («Bestellstatistik berechnet …»).
 
 ## 2. Welche Bestellungen oben gezählt werden
 
@@ -72,7 +72,7 @@ Die Filterleiste steht unter dem Titel.
 
 | Filter | Wirkt auf | Wirkt nicht auf |
 |---|---|---|
-| **Jahr** (Jahr des Bestelldatums) | Kennzahlen oben, Verspätungsquote, «Bestellungen pro Monat», «Verspätung nach Lieferart», «Anteil verspätet pro Monat» | Agent 1 und Agent 2, weil sie den aktuellen Stand zeigen. Agent 1 vergleicht bereits fest das aktuelle Jahr mit dem Vorjahr. |
+| **Jahr** (Jahr des Bestelldatums) | Kennzahlen oben, Verspätungsquote, «Umsatz pro Monat», «Verspätung nach Lieferart», «Anteil verspätet pro Monat» | Agent 1 und Agent 2, weil sie den aktuellen Stand zeigen. Agent 1 vergleicht bereits fest das aktuelle Jahr mit dem Vorjahr. |
 | **Unternehmen** | **alle Bereiche:** Bestellstatistik, Agent 1 (Status, Muster, Top-Liste, Kacheln), Agent 2 (Mails, Antwortarten, neue Bestellungen, Log) | nichts |
 
 - **Unternehmen wählen:** Namen oder CUST-Nummer ins Feld tippen und einen Vorschlag auswählen. Ein Klick auf
@@ -88,11 +88,12 @@ Die Filterleiste steht unter dem Titel.
 | Begriff | Bedeutung |
 |---|---|
 | Versandte Bestellung | `dealstage = 'versandt'` und `shipped_date` gesetzt |
-| Umsatz | Summe von `deal.amount` der versandten Bestellungen, gerundet auf CHF |
+| Umsatz | Summe von `deal.amount` der versandten Bestellungen, gerundet auf CHF. **Enthält auch noch nicht bezahlte Rechnungen** (verrechneter Umsatz, nicht eingegangenes Geld). |
+| Umsatz pro Monat | Balken = Umsatz des Monats; **roter Teil unten = noch nicht bezahlt** (`inkasso_bezahlt = false`), blauer Teil = bezahlt. Tooltip: Betrag, offener Anteil, Anzahl Bestellungen. |
 | Verspätet | Tage zwischen Bestelldatum (`closedate`, Zeitzone Zürich) und `shipped_date` liegen über dem Richtwert: **Standard 7 Tage, Express 2 Tage** |
 | Anteil verspätet | verspätete ÷ versandte Bestellungen |
 | Tage im Schnitt | Durchschnitt der Tage zwischen Bestellung und Versand |
-| Offene Rechnungen | versandte Bestellungen mit `inkasso_bezahlt = false` |
+| Offene Rechnungen | versandte Bestellungen mit `inkasso_bezahlt = false`; die Kachel zeigt Anzahl und Betrag (Stand 01.12.2026: 22'378 Rechnungen, CHF 49.2 Mio. = 5.9 % des Umsatzes) |
 | Kunden mit Bestellungen | Unternehmen mit mindestens einer versandten Bestellung in der Auswahl |
 | Monat schraffiert | Der Monat ist noch nicht vollständig: Die letzte Bestellung des Monats liegt vor dem Monatsende (z. B. Juni 2026, Daten bis 10.06.). |
 | Leerer Monat | Monate ohne Bestellung erscheinen als Lücke (0), damit die Zeitachse durchgehend bleibt. |

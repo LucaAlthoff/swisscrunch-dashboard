@@ -62,6 +62,8 @@
   .chart .gl { stroke: var(--line); stroke-width: 1; }
   .chart .bar { fill: var(--bar); }
   .chart .bar.teil { fill: url(#schraffur); }
+  .chart .bar.offen { fill: var(--bad); }
+  .legende i.offen { background: var(--bad); }
   .chart .hit { fill: transparent; cursor: default; }
   .chart .hit:hover + .bar, .chart g.m:hover .bar { opacity: .75; }
   .befund { margin: 12px 0 0; max-width: 70ch; }
@@ -162,9 +164,10 @@
   </section>
   <div class="kpis" id="kpis"></div>
 
-  <h2>Bestellungen pro Monat<span id="st-filter"></span></h2>
+  <h2>Umsatz pro Monat<span id="st-filter"></span></h2>
   <p class="sub" id="monat-sub"></p>
   <div class="chart" id="chart-monat"></div>
+  <div class="legende"><span><i style="background:var(--bar)"></i>bezahlt</span><span><i class="offen"></i>noch nicht bezahlt</span><span><i style="background:repeating-linear-gradient(45deg, var(--bar) 0 2px, var(--bar-soft) 2px 5px)"></i>Monat unvollständig (schraffiert)</span></div>
   <p class="befund" id="monat-befund"></p>
 
   <div class="grid2">
@@ -321,7 +324,7 @@
   }
 
   // Vertikales Balkendiagramm mit Hover-Tooltip
-  function balken(ziel, daten, { wert, label, tip, teil, format, hoehe = 260 }) {
+  function balken(ziel, daten, { wert, label, tip, teil, format, unten, hoehe = 260 }) {
     const box = $(ziel); box.replaceChildren();
     if (!daten.length) { box.append(el("p", { class: "note" }, "Keine Daten")); return; }
     const W = Math.max(box.clientWidth || 600, 280), H = hoehe, L = 52, R = 4, T = 10, B = 26;
@@ -337,17 +340,31 @@
     for (let i = 0; i <= 4; i++) {
       const v = top * i / 4;
       svg.append(sv("line", { class: "gl", x1: L, x2: W - R, y1: y(v), y2: y(v) }));
-      svg.append(sv("text", { x: L - 8, y: y(v) + 4, "text-anchor": "end" }, format(v)));
+      svg.append(sv("text", { x: L - 8, y: y(v) + 4, "text-anchor": "end" }, format(v, top)));
     }
     const bw = (W - L - R) / daten.length;
     const tipEl = el("div", { class: "tip" });
     daten.forEach((d, i) => {
       const x = L + i * bw + 2, w = Math.max(bw - 4, 2), v = wert(d);
       const g = sv("g", { class: "m" });
-      const yy = y(v), h = (H - B) - yy;
-      const r = Math.min(4, w / 2, h);
-      const path = `M${x},${H - B} V${yy + r} Q${x},${yy} ${x + r},${yy} H${x + w - r} Q${x + w},${yy} ${x + w},${yy + r} V${H - B} Z`;
-      g.append(sv("path", { d: path, class: "bar" + (teil && teil(d) ? " teil" : "") }));
+      const yy = y(v);
+      // unterer Teil (z. B. unbezahlt) liegt auf der Grundlinie, 2 px Abstand zum oberen Teil
+      const u = unten ? Math.min(unten(d) || 0, v) : 0;
+      let basis = H - B;
+      if (u > 0) {
+        const yu = Math.min(y(u), H - B - 1.5);
+        const ganz = u >= v;
+        const ru = ganz ? Math.min(4, w / 2, (H - B) - yu) : 0;
+        g.append(sv("path", { class: "bar offen",
+          d: `M${x},${H - B} V${yu + ru} Q${x},${yu} ${x + ru},${yu} H${x + w - ru} Q${x + w},${yu} ${x + w},${yu + ru} V${H - B} Z` }));
+        basis = yu - 2;
+      }
+      const h = basis - yy;
+      if (h > 0) {
+        const r = Math.min(4, w / 2, h);
+        const path = `M${x},${basis} V${yy + r} Q${x},${yy} ${x + r},${yy} H${x + w - r} Q${x + w},${yy} ${x + w},${yy + r} V${basis} Z`;
+        g.append(sv("path", { d: path, class: "bar" + (teil && teil(d) ? " teil" : "") }));
+      }
       const hit = sv("rect", { class: "hit", x: L + i * bw, y: T, width: bw, height: H - T - B });
       hit.addEventListener("mouseenter", () => {
         tipEl.textContent = tip(d); tipEl.style.opacity = 1;
@@ -410,7 +427,7 @@
       [zahl(k.bestellungen), "versandte Bestellungen"],
       [zahl((k.umsatz_chf || 0) / 1e6, 1) + " Mio.", "Umsatz in CHF"],
       [zahl(k.verspaetet), "verspätete Lieferungen"],
-      [zahl(k.offene_rechnungen), "offene Rechnungen"],
+      [zahl(k.offene_rechnungen), `offene Rechnungen · ${chf(k.offen_chf || 0)}`],
       [zahl(k.kunden), "Kunden mit Bestellungen"],
     ]);
 
@@ -418,18 +435,28 @@
     const voll = monat.filter(m => m.vollstaendig && !m.leer);
     $("monat-sub").textContent = monat.length ? `${monatKurz(monat[0].monat)} bis ${monatKurz(monat[monat.length - 1].monat)} · schraffiert = Monat noch nicht vollständig` +
       (d.statistik_stand ? ` · Bestellstatistik berechnet ${d.statistik_stand}` : "") : "";
+    const achseChf = (v, top) => top >= 1e6 ? zahl(v / 1e6, (v / 1e6) % 1 ? 1 : 0) + " Mio."
+                               : top >= 1e4 ? zahl(v / 1e3, (v / 1e3) % 1 ? 1 : 0) + " Tsd." : zahl(v);
+    const anteil = (teil, ganz) => ganz ? zahl(100 * teil / ganz, 1) + " %" : "–";
     balken("chart-monat", monat, {
-      wert: m => m.bestellungen, label: m => monatKurz(m.monat), teil: m => !m.vollstaendig,
-      format: v => zahl(v),
+      wert: m => m.umsatz_chf || 0, unten: m => m.offen_chf || 0,
+      label: m => monatKurz(m.monat), teil: m => !m.vollstaendig, format: achseChf,
       tip: m => m.leer ? `${monatKurz(m.monat)}: keine Bestellungen` :
-        `${monatKurz(m.monat)}: ${zahl(m.bestellungen)} Bestellungen · ${chf(m.umsatz_chf)}${m.vollstaendig ? "" : " (unvollständig)"}`,
+        `${monatKurz(m.monat)}: ${chf(m.umsatz_chf)}, davon offen ${chf(m.offen_chf || 0)} (${anteil(m.offen_chf || 0, m.umsatz_chf)}) · ${zahl(m.bestellungen)} Bestellungen${m.vollstaendig ? "" : " · Monat unvollständig"}`,
     });
     $("monat-befund").textContent = "";
-    if (voll.length) {
-      const schnitt = voll.reduce((s, m) => s + m.bestellungen, 0) / voll.length;
-      const mn = voll.reduce((a, b) => a.bestellungen < b.bestellungen ? a : b);
-      const mx = voll.reduce((a, b) => a.bestellungen > b.bestellungen ? a : b);
-      $("monat-befund").textContent = `Im Schnitt ${zahl(schnitt)} Bestellungen pro vollständigem Monat; am wenigsten im ${monatKurz(mn.monat)} (${zahl(mn.bestellungen)}), am meisten im ${monatKurz(mx.monat)} (${zahl(mx.bestellungen)}).`;
+    if (k.umsatz_chf) {
+      let satz = `Von ${chf(k.umsatz_chf)} Umsatz sind ${chf(k.offen_chf || 0)} (${anteil(k.offen_chf || 0, k.umsatz_chf)}) noch nicht bezahlt.`;
+      const mitOffen = monat.filter(m => !m.leer && m.offen_chf);
+      if (mitOffen.length) {
+        const mx = mitOffen.reduce((a, b) => (a.offen_chf > b.offen_chf ? a : b));
+        satz += ` Der höchste offene Betrag stammt aus ${monatKurz(mx.monat)} (${chf(mx.offen_chf)}).`;
+      }
+      if (voll.length) {
+        const schnitt = voll.reduce((s, m) => s + m.umsatz_chf, 0) / voll.length;
+        satz += ` Im Schnitt ${chf(schnitt)} Umsatz pro vollständigem Monat.`;
+      }
+      $("monat-befund").textContent = satz;
     }
     balken("chart-anteil", monat, {
       wert: m => m.anteil_verspaetet || 0, label: m => monatKurz(m.monat), teil: m => !m.vollstaendig,
