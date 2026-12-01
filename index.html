@@ -205,7 +205,7 @@
   <div class="kpis" id="kpis-a2"></div>
   <h3 style="margin-top:28px">Neue Bestellungen <span class="note" style="font-weight:500">· live, noch nicht in der Statistik oben</span></h3>
   <div class="tabwrap"><table>
-    <thead><tr><th>Erfasst</th><th>Bestellung</th><th>Kunde</th><th class="n">Menge</th><th>Lieferart</th><th>Status</th></tr></thead>
+    <thead><tr><th>Erfasst</th><th>Bestellung</th><th>Kunde</th><th class="n">Menge</th><th class="n">Betrag CHF</th><th>Lieferart</th><th>Status</th></tr></thead>
     <tbody id="neue"></tbody>
   </table></div>
   <div class="grid2">
@@ -489,6 +489,7 @@
       { f: r => r.order_id },
       { f: r => { const s = el("span"); s.append(filterLink(r.name, r.cust_id), el("br"), el("span", { class: "note" }, r.cust_id)); return s; } },
       { n: 1, f: r => zahl(r.menge) },
+      { n: 1, f: r => r.betrag_chf == null ? "–" : zahl(r.betrag_chf, 2) },
       { f: r => r.express ? "Express" : "Standard" },
       { f: r => el("span", { class: "pill" }, STATUS[r.status] || r.status) },
     ]);

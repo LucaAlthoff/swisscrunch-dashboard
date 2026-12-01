@@ -40,23 +40,31 @@ Neue Bestellungen von Agent 2 stehen zuerst auf `erfasst` oder `zu_pruefen`. Sie
 **Agent 2 → «Neue Bestellungen»** (live). In der Statistik oben erscheinen sie erst, wenn sie versandt sind und ein
 Versanddatum haben, und dann spätestens 5 Minuten später.
 
-## 3. Warum sich der Umsatz nicht verändert hat
+## 3. Umsatz und neue Bestellungen
 
-Beispiel ORD-375697 (Arnold Ltd, 10'000 Stück, Express): Nachdem sie als versandt markiert wurde und ein
-Versanddatum bekam, stieg die Zahl der versandten Bestellungen von 375'694 auf **375'695**. Der Umsatz blieb aber bei
-**CHF 833.3 Mio.** Dafür gibt es drei Gründe:
+Der Umsatz ist die Summe von `deal.amount` der versandten Bestellungen (siehe Abschnitt 2).
 
-1. **Der Umsatz ist die Summe der Spalte `deal.amount`.** Agent 2 erfasst bei einer neuen Bestellung nur die **Menge**
-   (`deal.cookies_shipped`), die Lieferart und den Kunden. Einen Betrag (`amount`) und eine Positionszeile
-   (`line_item`) mit Preis legt er nicht an. Die neue Bestellung zählt deshalb mit **CHF 0** zum Umsatz.
-2. **Erst versandt, dann gezählt:** Solange eine Bestellung auf `erfasst`, `zu_pruefen` oder `bestaetigt` steht,
-   zählt sie weder bei den Bestellungen noch beim Umsatz (siehe Abschnitt 2).
-3. **Bis zu 5 Minuten Verzögerung** durch die Vorberechnung.
+**Bis 01.12.2026** hat Agent 2 bei neuen Bestellungen nur Menge, Lieferart und Kunde erfasst, aber keinen Betrag.
+Darum blieb der Umsatz gleich, als ORD-375697 versandt wurde. Er stand weiter bei CHF 833'259'662.
 
-Damit neue Bestellungen auch Umsatz bringen, müsste beim Erfassen ein Betrag gesetzt werden, etwa Menge × Preis aus
-der Tabelle `produkt` (Kekse, CHF 5.4529 pro Stück). Alternativ trägt ein Mensch den Betrag beim Versand in
-`deal.amount` ein. Beides ist bewusst noch **nicht** umgesetzt, weil die Preislogik (Rabatte, Gutscheine) im Projekt
-noch nicht festgelegt ist.
+**Seit 01.12.2026** erfasst Agent 2 eine Bestellung wie die historischen Bestellungen:
+
+- `deal.amount` = **Menge × Listenpreis** aus der Tabelle `produkt` (Kekse, CHF 5.4529 pro Stück), gerundet auf Rappen
+- dazu eine Positionszeile in `line_item` mit Menge und Stückpreis
+
+Die vier Bestellungen, die der Agent vorher erfasst hatte (ORD-375695 bis ORD-375698), wurden nach derselben Regel
+nachgerechnet. Damit ist der Umsatz um den Betrag der versandten ORD-375697 gestiegen (10'000 × 5.4529 =
+CHF 54'529) und liegt bei **CHF 833'314'191**.
+
+Wichtig:
+- Neue Bestellungen zählen erst zum Umsatz, wenn sie **versandt** sind und ein Versanddatum haben. Bis dahin zeigt
+  die Tabelle «Neue Bestellungen» ihren Betrag schon an.
+- Bis die Statistik oben den neuen Umsatz zeigt, dauert es **bis zu 5 Minuten** (Vorberechnung).
+- **Noch nicht im Betrag:** Express-Zuschlag, Rabatte und Kulanz-Gutschriften. Die Preisliste dafür ist im Projekt
+  noch nicht festgelegt. Ein Gutscheincode macht nur die Express-Lieferung gratis und ändert den Warenwert nicht.
+  Kulanz-Gutschriften stehen separat in `kulanz_log`.
+- Historisch schwankt der Stückpreis je Bestellung leicht um durchschnittlich CHF 5.59. Neue Bestellungen verwenden
+  einheitlich den Listenpreis.
 
 ## 4. Filter
 
@@ -89,7 +97,7 @@ Die Filterleiste steht unter dem Titel.
 | Monat schraffiert | Der Monat ist noch nicht vollständig: Die letzte Bestellung des Monats liegt vor dem Monatsende (z. B. Juni 2026, Daten bis 10.06.). |
 | Leerer Monat | Monate ohne Bestellung erscheinen als Lücke (0), damit die Zeitachse durchgehend bleibt. |
 | Kunden mit Rückgang (Agent 1) | Bestellungen im aktuellen Jahr mehr als 10 % unter dem Vorjahr (`abwanderung_kunde.delta < -0.10`) |
-| Neue Bestellungen (Agent 2) | alle Bestellungen aus `bestell_log`; «davon noch offen» = Status `erfasst`, `zu_pruefen` oder `bestaetigt` |
+| Neue Bestellungen (Agent 2) | alle Bestellungen aus `bestell_log`; «davon noch offen» = Status `erfasst`, `zu_pruefen` oder `bestaetigt`; Betrag = Menge × Listenpreis |
 
 ## 6. Technik und Sicherheit
 
@@ -119,7 +127,7 @@ Die Filterleiste steht unter dem Titel.
 | Roter Punkt, «Supabase antwortet mit 500 … statement timeout» | Abfrage dauerte über 3 Sekunden. In einer Minute erneut versuchen. Tritt der Fehler dauerhaft auf, läuft der Cron-Job nicht: `select * from cron.job_run_details order by start_time desc limit 5;` |
 | Roter Punkt, keine Verbindung | Das Supabase-Projekt ist pausiert. Im Gratis-Plan passiert das nach etwa einer Woche ohne Nutzung. Im Supabase-Dashboard wieder starten. |
 | Neue Bestellung fehlt oben | siehe Abschnitt 2: Sie ist noch nicht versandt oder hat kein Versanddatum. Unten bei Agent 2 steht sie trotzdem. |
-| Umsatz bleibt gleich | siehe Abschnitt 3 |
+| Umsatz bleibt gleich | Bestellung noch nicht versandt oder ohne Versanddatum, oder die Statistik ist noch nicht neu berechnet (bis 5 Min.). Siehe Abschnitt 2 und 3. |
 | Alte Version der Seite | GitHub Pages braucht nach dem Hochladen bis zu 10 Minuten. Neu laden mit Cmd + Shift + R. |
 
 ## Wichtig
